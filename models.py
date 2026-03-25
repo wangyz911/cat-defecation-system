@@ -150,6 +150,11 @@ class DefecationRecord:
         """获取最后一条记录"""
         return self.db.get_last_record()
     
+    def get_last_full_record(self):
+        """获取最后一条完整记录"""
+        query = "SELECT * FROM defecation_records ORDER BY id DESC LIMIT 1"
+        return self.db.fetch_one(query)
+    
     def calculate_interval(self, last_date, last_time):
         """计算时间间隔"""
         if not last_date or not last_time:
