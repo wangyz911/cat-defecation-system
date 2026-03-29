@@ -1,6 +1,5 @@
 import sqlite3
-import os
-from datetime import datetime
+from datetime import datetime, timedelta
 
 class Database:
     def __init__(self, db_path='cat_defecation.db'):
@@ -87,7 +86,7 @@ class Database:
     
     def get_last_record(self):
         """获取最后一条记录"""
-        query = "SELECT date, time FROM defecation_records ORDER BY id DESC LIMIT 1"
+        query = "SELECT date, time FROM defecation_records WHERE time != '' AND hardness != '' ORDER BY id DESC LIMIT 1"
         return self.fetch_one(query)
 
 class DefecationRecord:
@@ -168,3 +167,49 @@ class DefecationRecord:
         except Exception as e:
             print(f"计算时间间隔错误: {e}")
             return 0
+
+    def recalculate_totals(self):
+        """
+        Recalculate daily_total and two_day_total for all rows.
+        daily_total: sum(single_score) for same date.
+        two_day_total: daily_total(current_date) + daily_total(previous_date).
+        """
+        records = self.get_all()
+        if not records:
+            return True
+
+        daily_sum = {}
+        for row in records:
+            date_str = row[1]
+            score_raw = row[6]
+            if not date_str:
+                continue
+            try:
+                score = float(score_raw) if score_raw is not None else 0.0
+            except Exception:
+                score = 0.0
+            daily_sum[date_str] = daily_sum.get(date_str, 0.0) + score
+
+        two_day_sum = {}
+        for date_str, day_total in daily_sum.items():
+            try:
+                prev_date = (datetime.strptime(date_str, "%Y-%m-%d") - timedelta(days=1)).strftime("%Y-%m-%d")
+            except Exception:
+                prev_date = None
+            two_day_sum[date_str] = day_total + (daily_sum.get(prev_date, 0.0) if prev_date else 0.0)
+
+        success = True
+        for row in records:
+            record_id = row[0]
+            date_str = row[1]
+            if not date_str:
+                continue
+            day_total = round(daily_sum.get(date_str, 0.0), 2)
+            two_day_total = round(two_day_sum.get(date_str, day_total), 2)
+            if not self.db.execute(
+                "UPDATE defecation_records SET daily_total = ?, two_day_total = ? WHERE id = ?",
+                (day_total, two_day_total, record_id),
+            ):
+                success = False
+
+        return success
